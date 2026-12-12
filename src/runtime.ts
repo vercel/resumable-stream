@@ -343,16 +343,17 @@ export async function resumeStream(
               scheduleDoneWatchdog();
             }
           }
-          const start = Date.now();
           ackTimeout = setTimeout(async () => {
-            await cleanup();
-            const val = await ctx.publisher.get(sentinelKey);
-            if (val === DONE_VALUE) {
+            try {
+              await cleanup();
+              const val = await ctx.publisher.get(sentinelKey);
+              if (val !== DONE_VALUE) {
+                throw new Error("Timeout waiting for ack");
+              }
               resolve(null);
-            }
-            if (Date.now() - start > 1000) {
-              controller.error(new Error("Timeout waiting for ack"));
-              reject(new Error("Timeout waiting for ack"));
+            } catch (error) {
+              controller.error(error);
+              reject(error);
             }
           }, 1000);
           await ctx.subscriber.subscribe(chunkChannel, async (message: string) => {
