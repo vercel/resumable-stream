@@ -230,6 +230,40 @@ describe("generic interface", () => {
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it("rejects when the ack timer fires exactly at the deadline", async () => {
+    vi.useFakeTimers();
+    const { ctx, unsubscribe } = createResumeStreamTestContext(undefined, false);
+    const result = expect(resumeStream(ctx, "no-ack")).rejects.toThrow("Timeout waiting for ack");
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await result;
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("returns null if the stream finished while waiting for the ack", async () => {
+    vi.useFakeTimers();
+    const { ctx } = createResumeStreamTestContext(async () => "DONE", false);
+    const stream = resumeStream(ctx, "finished");
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(stream).resolves.toBeNull();
+  });
+
+  it.each(["unsubscribe", "get"])("rejects if %s fails on ack timeout", async (operation) => {
+    vi.useFakeTimers();
+    const { ctx } = createResumeStreamTestContext(undefined, false);
+    const error = new Error(operation + " failed");
+    const fail = async () => {
+      throw error;
+    };
+    if (operation === "unsubscribe") ctx.subscriber.unsubscribe = fail;
+    else ctx.publisher.get = fail;
+    const result = expect(resumeStream(ctx, "failed-timeout")).rejects.toBe(error);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await result;
+  });
+
   it("does not start the done watchdog before the initial ack", async () => {
     vi.useFakeTimers();
     const get = vi.fn(async () => "1");
