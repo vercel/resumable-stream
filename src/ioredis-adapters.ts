@@ -1,4 +1,4 @@
-import { Redis } from "ioredis";
+import { Cluster, Redis } from "ioredis";
 import { Publisher, Subscriber } from "./types";
 
 /**
@@ -6,7 +6,7 @@ import { Publisher, Subscriber } from "./types";
  * @param client - The Redis client to adapt
  * @returns A Subscriber interface compatible with the resumable stream
  */
-export function createSubscriberAdapter(client: Redis): Subscriber {
+export function createSubscriberAdapter(client: Redis | Cluster): Subscriber {
   // Track all active handlers by channel
   const handlers: Map<string, (message: string) => void> = new Map();
 
@@ -47,18 +47,28 @@ export function createSubscriberAdapter(client: Redis): Subscriber {
   };
 }
 
+const PUBLISH_SCRIPT = "return redis.call('PUBLISH', KEYS[1], ARGV[1])";
+
 /**
  * Creates a Publisher adapter for a Redis client.
  * @param client - The Redis client to adapt
  * @returns A Publisher interface compatible with the resumable stream
  */
-export function createPublisherAdapter(client: Redis): Publisher {
+export function createPublisherAdapter(client: Redis | Cluster): Publisher {
+  // PUBLISH has no key, so a Cluster client sends each one to a random node and the messages of
+  // one channel can overtake each other. A script keyed by the channel always takes the same route.
+  const publish = client.isCluster
+    ? (channel: string, message: string | Buffer) =>
+        client
+          .eval(PUBLISH_SCRIPT, 1, channel, message)
+          .catch(() => client.publish(channel, message))
+    : (channel: string, message: string | Buffer) => client.publish(channel, message);
   const adapter: Publisher = {
     connect: () => {
       // ioredis Redis instances are connected by default. Nothing to do.
       return Promise.resolve();
     },
-    publish: (channel: string, message: string | Buffer) => client.publish(channel, message),
+    publish,
     set: (key: string, value: string | Buffer, options?: { EX?: number }) => {
       if (options?.EX) {
         return client.set(key, value, "EX", options.EX);
