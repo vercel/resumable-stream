@@ -1,4 +1,4 @@
-import type { Redis } from "ioredis";
+import type { Cluster, Redis } from "ioredis";
 
 export interface CreateResumableStreamContextOptions {
   /**
@@ -16,11 +16,11 @@ export interface CreateResumableStreamContextOptions {
   /**
    * A pubsub subscriber. Designed to be compatible with clients from the `redis` package.
    */
-  subscriber?: Subscriber | Redis;
+  subscriber?: Subscriber | Redis | Cluster;
   /**
    * A pubsub publisher. Designed to be compatible with clients from the `redis` package.
    */
-  publisher?: Publisher | Redis;
+  publisher?: Publisher | Redis | Cluster;
   /**
    * How often resumed streams re-check the durable DONE sentinel as a fallback for a lost DONE
    * pub/sub message. A resumed stream closes after two consecutive checks observe a finished
